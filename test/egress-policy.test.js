@@ -4,7 +4,10 @@ import net from 'node:net';
 import { probeService } from '../src/egress.js';
 
 test('egress policy flags a reachable TCP port that is not on the allowlist', async () => {
-  const listener = net.createServer((socket) => socket.end());
+  const listener = net.createServer((socket) => {
+    socket.on('error', () => {});
+    socket.end();
+  });
   await new Promise((resolve) => listener.listen(0, '127.0.0.1', resolve));
 
   const { port } = listener.address();

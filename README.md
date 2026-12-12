@@ -103,11 +103,11 @@ npm test
 Сделать релиз:
 
 ```bash
-git tag v0.1.0
-git push origin v0.1.0
+git tag v0.1.1
+git push origin v0.1.1
 ```
 
-После этого в Releases появятся `mocksite-0.1.0.tgz` и `mocksite-0.1.0.tgz.sha256`.
+После этого в Releases появятся `mocksite-0.1.1.tgz` и `mocksite-0.1.1.tgz.sha256`.
 
 ## API
 

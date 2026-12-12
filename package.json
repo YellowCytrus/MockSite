@@ -1,6 +1,6 @@
 {
   "name": "mocksite",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
   "description": "Mock site that deliberately opens a TCP connection to a port outside its egress allowlist.",

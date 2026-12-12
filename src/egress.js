@@ -73,16 +73,20 @@ function attemptTcp(host, port, timeoutMs) {
     let settled = false;
     const socket = net.connect({ host, port });
 
-    const finish = (result) => {
+    const finish = (result, graceful = false) => {
       if (settled) return;
       settled = true;
-      socket.destroy();
+      if (graceful) {
+        socket.end();
+      } else {
+        socket.destroy();
+      }
       resolve(result);
     };
 
     socket.setTimeout(timeoutMs, () => finish({ status: 'timeout', error: 'ETIMEDOUT' }));
-    socket.once('connect', () => finish({ status: 'connected', error: null }));
-    socket.once('error', (error) => {
+    socket.once('connect', () => finish({ status: 'connected', error: null }, true));
+    socket.on('error', (error) => {
       finish({
         status: error.code === 'ECONNREFUSED' ? 'refused' : 'error',
         error: error.code ?? error.message,
