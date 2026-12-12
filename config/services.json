@@ -1,0 +1,20 @@
+{
+  "services": [
+    {
+      "id": "self-health",
+      "label": "MockSite health API",
+      "host": "127.0.0.1",
+      "port": 8080,
+      "protocol": "tcp",
+      "note": "Loopback health check. Port 8080 is on the approved list."
+    },
+    {
+      "id": "legacy-telemetry",
+      "label": "Legacy telemetry shipper",
+      "host": "127.0.0.1",
+      "port": 9999,
+      "protocol": "tcp",
+      "note": "Seeded bug: port 9999 is not on the approved egress list."
+    }
+  ]
+}

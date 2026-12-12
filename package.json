@@ -1,0 +1,25 @@
+{
+  "name": "mocksite",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Mock site that deliberately opens a TCP connection to a port outside its egress allowlist.",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "demo": "node scripts/demo.mjs",
+    "target": "node scripts/target.mjs",
+    "test": "node --test",
+    "build": "node scripts/build.mjs"
+  },
+  "files": [
+    "src",
+    "public",
+    "scripts",
+    "policy",
+    "config",
+    "README.md"
+  ]
+}

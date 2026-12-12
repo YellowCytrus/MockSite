@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MockSite / Egress Audit</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="masthead">
+    <div class="brand">
+      <span class="mark" aria-hidden="true">MS</span>
+      <div>
+        <h1>MockSite</h1>
+        <p class="kicker">Reference app for outbound TCP egress audits</p>
+      </div>
+    </div>
+    <dl class="meta">
+      <div><dt>Build</dt><dd id="meta-version">0.1.0</dd></div>
+      <div><dt>Node</dt><dd id="meta-node">n/a</dd></div>
+      <div><dt>Uptime</dt><dd id="meta-uptime">n/a</dd></div>
+      <div><dt>Incident</dt><dd>INC-EGRESS-1212</dd></div>
+    </dl>
+  </header>
+
+  <main>
+    <section class="verdict" id="verdict" data-state="pending" aria-live="polite">
+      <div class="verdict-copy">
+        <p class="eyebrow">
+          Audit verdict
+          <span class="stamp" id="verdict-stamp">PENDING</span>
+        </p>
+        <h2 id="verdict-title">Waiting for the first probe</h2>
+        <p class="verdict-detail" id="verdict-detail">The server opens real sockets at boot. Results land here in a moment.</p>
+        <p class="verdict-action">
+          One health check stays on an approved port. One legacy telemetry client was shipped pointed at a port that
+          was never approved. The second socket is the finding.
+        </p>
+      </div>
+      <div class="verdict-port">
+        <span class="port-label">unapproved port</span>
+        <strong id="rogue-port">9999</strong>
+        <span class="port-target" id="rogue-target">127.0.0.1:9999</span>
+      </div>
+    </section>
+
+    <div class="grid">
+      <section class="panel" aria-labelledby="probe-title">
+        <div class="panel-head">
+          <div>
+            <h2 id="probe-title">Outbound connections</h2>
+            <p class="panel-note">Every row is a TCP socket opened by the server process.</p>
+          </div>
+          <button id="run-probe" class="btn" type="button">Run probe again</button>
+        </div>
+
+        <div class="table-wrap">
+          <table class="probe-table">
+            <thead>
+              <tr>
+                <th>Service</th>
+                <th>Destination</th>
+                <th>Port</th>
+                <th>Policy</th>
+                <th>TCP</th>
+                <th>Time</th>
+              </tr>
+            </thead>
+            <tbody id="probe-rows">
+              <tr class="placeholder">
+                <td colspan="6">Sockets are open. Waiting for the first handshake result.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <p class="hint" id="probe-ran">Last run: never</p>
+
+        <div class="evidence">
+          <p class="evidence-label">Reproduce from a shell</p>
+          <code>curl -s -X POST http://127.0.0.1:8080/api/probe | jq '.lastProbe'</code>
+          <p class="evidence-label">Watch the handshake leave the host</p>
+          <code>sudo tcpdump -ni lo 'tcp port 9999'</code>
+        </div>
+      </section>
+
+      <aside class="panel policy" aria-labelledby="policy-title">
+        <div class="panel-head">
+          <div>
+            <h2 id="policy-title">Approved egress</h2>
+            <p class="panel-note">policy/egress-allowlist.json, v<span id="policy-version">1</span></p>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table class="port-table">
+            <thead>
+              <tr><th>Port</th><th>Use</th></tr>
+            </thead>
+            <tbody id="policy-rows"></tbody>
+          </table>
+        </div>
+
+        <p class="policy-note" id="policy-note">
+          Anything outside this list is a finding, even when the TCP handshake succeeds.
+        </p>
+
+        <div class="policy-foot">
+          <p class="policy-owner" id="policy-owner">Owner: platform-security / updated 2026-12-01</p>
+          <p>
+            The fix is one line: point <code>legacy-telemetry</code> at an approved port, or delete it from
+            <code>config/services.json</code>.
+          </p>
+        </div>
+      </aside>
+    </div>
+
+    <section class="console" aria-labelledby="log-title">
+      <div class="console-head">
+        <h2 id="log-title">Audit log</h2>
+        <span class="console-meta" id="log-count">0 lines</span>
+      </div>
+      <ol class="log" id="log"></ol>
+    </section>
+
+    <section class="error-panel" id="error-panel" hidden>
+      <h2>Can't reach the MockSite API</h2>
+      <p id="error-detail">The page loaded, the state request did not. Run <code>npm start</code> and reload.</p>
+    </section>
+  </main>
+
+  <footer>
+    <p><strong>Seeded bug.</strong> Port 9999 is deliberately outside the approved list. Do not deploy this build anywhere you care about.</p>
+    <p class="footer-meta">MockSite 0.1.0 / <a href="https://github.com/YellowCytrus/MockSite">YellowCytrus/MockSite</a></p>
+  </footer>
+
+  <script src="/app.js" type="module"></script>
+</body>
+</html>

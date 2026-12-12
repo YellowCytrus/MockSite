@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "owner": "platform-security",
+  "updatedAt": "2026-12-01",
+  "allowedPorts": [80, 443, 5432, 8080, 8443],
+  "uses": {
+    "80": "public HTTP",
+    "443": "public HTTPS",
+    "5432": "PostgreSQL",
+    "8080": "internal HTTP",
+    "8443": "internal HTTPS"
+  },
+  "notes": "Outbound TCP is allowed only to these destination ports. Any other destination port is an audit finding, even when the TCP handshake succeeds."
+}
