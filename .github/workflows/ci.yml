@@ -1,10 +1,30 @@
+# CI: тест сайта + ручной аудит через WebAudit API.
+#
+# Секрет репозитория:
+#   WEBAUDIT_TOKEN = sk-audit-... (токен сотрудника)
+# Переменная (необязательно):
+#   WEBAUDIT_API_URL = http://176.53.233.193
+#
+# Два ручных запуска (Actions -> ci -> Run workflow):
+#   target=vulnerable -> job красный, artifact с находками;
+#   target=clean      -> job зелёный, artifact с пустым verdict.
+
 name: ci
 
 on:
   push:
     branches: [main]
-    tags: ["v*"]
   pull_request:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Какой профиль MockSite проверять
+        required: true
+        type: choice
+        options:
+          - vulnerable
+          - clean
+        default: vulnerable
 
 permissions:
   contents: read
@@ -20,27 +40,58 @@ jobs:
           node-version: 22
       - run: npm test
 
-  release:
-    name: build and publish release
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: test
+  audit:
+    name: audit / ${{ inputs.target }}
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
+    timeout-minutes: 10
+    env:
+      WEBAUDIT_API_URL: ${{ vars.WEBAUDIT_API_URL || 'http://176.53.233.193' }}
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 22
-      - run: npm run build
-      - name: publish artifacts
-        env:
-          GH_TOKEN: ${{ github.token }}
+
+      - name: Resolve target URL
+        id: target
+        shell: bash
         run: |
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" dist/*.tgz dist/*.sha256 --clobber
-          else
-            gh release create "$GITHUB_REF_NAME" dist/*.tgz dist/*.sha256 \
-              --title "MockSite $GITHUB_REF_NAME" \
-              --notes "Built from $GITHUB_SHA after the egress policy test passed."
+          set -euo pipefail
+          case "${{ inputs.target }}" in
+            vulnerable)
+              url="http://vuln.176-53-233-193.sslip.io/vulnerable/"
+              ;;
+            clean)
+              url="https://clean.176-53-233-193.sslip.io/clean/"
+              ;;
+            *)
+              echo "Неизвестный target: ${{ inputs.target }}" >&2
+              exit 2
+              ;;
+          esac
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "Проверяем: $url"
+
+      - name: Run WebAudit
+        env:
+          WEBAUDIT_TOKEN: ${{ secrets.WEBAUDIT_TOKEN }}
+        run: ./scripts/audit.sh "${{ steps.target.outputs.url }}" artifacts
+
+      - name: Upload audit artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: audit-${{ inputs.target }}
+          path: artifacts/
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Publish verdict to job summary
+        if: always()
+        shell: bash
+        run: |
+          shopt -s nullglob
+          files=(artifacts/*.md)
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "Отчёт не сформирован: аудит не дошёл до результата." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
           fi
+          cat "${files[@]}" >> "$GITHUB_STEP_SUMMARY"

@@ -4,3 +4,6 @@ var/
 *.log
 .DS_Store
 .playwright-mcp/
+
+# CI audit artifacts
+artifacts/

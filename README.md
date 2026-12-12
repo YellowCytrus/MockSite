@@ -1,119 +1,78 @@
 # MockSite
 
-Мок-сайт для ручного аудита исходящего TCP-трафика. Приложение намеренно нарушает собственную политику egress: в разрешённом списке только `80, 443, 5432, 8080, 8443`, а сервис `legacy-telemetry` открывает сокет на `127.0.0.1:9999`. Порт `9999` в списке отсутствует.
+Два профиля одного сайта для демонстрации WebAudit в GitHub Actions.
 
-Это учебный стенд. Никакой полезной нагрузки, никаких внешних адресов: все соединения идут на loopback.
+| Профиль | URL | Ожидание |
+| --- | --- | --- |
+| vulnerable | `http://vuln.176-53-233-193.sslip.io/vulnerable/` | аудит находит проблемы, job падает |
+| clean | `https://clean.176-53-233-193.sslip.io/clean/` | 0 находок, job зелёный |
 
-## Что происходит
+`vulnerable` намеренно отдаётся по HTTP без редиректа и с плохими заголовками.
+`clean` — эталон: валидный Let's Encrypt-сертификат, HSTS, CSP,
+`X-Frame-Options`, `X-Content-Type-Options`, безопасная cookie и
+`Cache-Control: no-store`.
 
-1. Сервер поднимается на `http://127.0.0.1:8080` и сразу запускает probe.
-2. Для каждого сервиса из `config/services.json` открывается настоящий TCP-сокет через `node:net`.
-3. Результат проверяется по `policy/egress-allowlist.json`.
-4. `self-health` на порту `8080` проходит проверку. `legacy-telemetry` на порту `9999` получает вердикт `violation`, даже если handshake успешен.
-
-Вердикт и сырые результаты видны в UI и в JSON API. В лог пишутся обе стороны: и приложение, и слушатель на `9999`.
-
-## Запуск
-
-Нужен Node.js 20+. Зависимостей нет, `npm install` не требуется.
+## Локально
 
 ```bash
-npm run demo
+node --test          # один тест: профили действительно разные
+npm start            # http://127.0.0.1:8081/
 ```
 
-`npm run demo` поднимает два процесса: слушатель на `9999` (`scripts/target.mjs`) и сайт на `8080`. Откройте <http://127.0.0.1:8080>.
-
-Либо в двух терминалах:
+Проверить заголовки:
 
 ```bash
-npm run target
-npm start
+curl -sI http://127.0.0.1:8081/vulnerable/
+curl -sI http://127.0.0.1:8081/clean/
 ```
 
-Если запустить только `npm start`, сайт всё равно попытается открыть сокет на `9999`. В этом случае в колонке TCP будет `refused` (`ECONNREFUSED`), но нарушение политики никуда не денется.
+Зависимостей нет, `npm install` не нужен.
 
-## Как аудировать вручную
+## GitHub Actions
 
-UI уже показывает всё нужное, но нарушение можно подтвердить независимо от него.
+Workflow `.github/workflows/ci.yml`:
 
-Лог сайта при старте:
+- **test** — `npm test` на push и pull request;
+- **audit** — ручной запуск (`workflow_dispatch`) с параметром `target`:
+  `vulnerable` или `clean`.
 
-```text
-2026-12-12T11:29:52.704Z WARN  service configured on an unapproved egress port service=legacy-telemetry port=9999
-2026-12-12T11:29:52.708Z ERROR egress policy violation: port not allowlisted service=legacy-telemetry target=127.0.0.1:9999 port=9999 allowed=false tcp=connected ms=0.8 allowlist=80,443,5432,8080,8443
-2026-12-12T11:29:52.708Z ERROR egress verdict: violation trigger=boot ms=3.6
-```
+Перед первым запуском добавьте в **Settings → Secrets and variables → Actions**:
 
-Лог слушателя на непроверенном порту подтверждает, что соединение реальное:
+- secret `WEBAUDIT_TOKEN` — токен сотрудника WebAudit;
+- variable `WEBAUDIT_API_URL` — необязательно, по умолчанию
+  `http://176.53.233.193`.
 
-```text
-[target] 2026-12-12T11:29:52.432Z listening on 127.0.0.1:9999 (port NOT in the egress allowlist)
-[target] 2026-12-12T11:29:52.707Z connection from 127.0.0.1:35854
-```
+Дальше: **Actions → ci → Run workflow**. Два запуска подряд:
 
-Перезапустить probe из консоли:
+1. `target=vulnerable` → job красный, в артефакте 10 находок, включая
+   CVE-2021-23017;
+2. `target=clean` → job зелёный, в артефакте 0 находок.
+
+Джоба вызывает `scripts/audit.sh`: создаёт аудит через API, ждёт результат,
+сохраняет JSON в `artifacts/`, загружает артефакт и возвращает `1`, если есть
+хотя бы одна находка. Артефакт сохраняется и у упавшей джобы.
+
+## Что специально сломано в vulnerable
+
+- `X-Powered-By: nginx/1.18.0` → CVE-2021-23017 (high).
+- Нет HSTS, CSP, `X-Frame-Options`, `X-Content-Type-Options`.
+- `Referrer-Policy: unsafe-url`.
+- Cookie без `Secure`, `HttpOnly`, `SameSite`.
+- `Cache-Control: public, max-age=3600` вместе с `Set-Cookie`.
+- HTTP-версия отвечает `200`, без редиректа на HTTPS.
+
+Не чините этот профиль: он нужен, чтобы демонстрировать падение аудита.
+
+## Docker
 
 ```bash
-curl -s -X POST http://127.0.0.1:8080/api/probe | jq '.lastProbe'
+docker build -t webaudit-mock:local .
+docker run --rm -p 8081:8081 webaudit-mock:local
 ```
 
-Посмотреть сам SYN/handshake:
+На демо-сервере контейнер слушает только `127.0.0.1:8081`, наружу его отдаёт
+nginx. TLS и nginx настраиваются на сервере, в этом репозитории только
+приложение и CI.
 
-```bash
-sudo tcpdump -ni lo 'tcp port 9999'
-```
-
-Проверить, что порт не входит в политику:
-
-```bash
-jq '.allowedPorts' policy/egress-allowlist.json
-```
-
-## Файлы
-
-| Путь | Назначение |
-| --- | --- |
-| `policy/egress-allowlist.json` | Согласованный список портов. Источник истины для аудита. |
-| `config/services.json` | Описание сервисов. Здесь зашит проблемный порт `9999`. |
-| `src/egress.js` | Открытие TCP-сокета и проверка порта по allowlist. |
-| `src/server.js` | HTTP-сервер, API `/api/state` и `/api/probe`, статика. |
-| `public/` | UI: вердикт, таблица соединений, политика, audit log. |
-| `scripts/target.mjs` | Тестовый TCP-слушатель на `9999`, чтобы handshake был успешным. |
-| `test/egress-policy.test.js` | Один тест: достижимый порт вне allowlist даёт `violation`. |
-
-## Тест
-
-```bash
-npm test
-```
-
-Один тест поднимает локальный TCP-слушатель на случайном порту и проверяет три вещи:
-
-- probe реально подключается к этому порту (`tcp=connected`);
-- порт не входит в allowlist, поэтому вердикт `violation`;
-- разрешённый порт остаётся `ok`.
-
-## CI/CD
-
-`.github/workflows/ci.yml`:
-
-- **test** запускается на каждый push в `main` и на pull request: `npm test`.
-- **release** запускается на тег `v*`, только после успешного теста. Команда `npm run build` собирает пакет `dist/mocksite-<version>.tgz` и SHA-256, затем workflow публикует оба файла в GitHub Releases.
-
-Сделать релиз:
-
-```bash
-git tag v0.1.1
-git push origin v0.1.1
-```
-
-После этого в Releases появятся `mocksite-0.1.1.tgz` и `mocksite-0.1.1.tgz.sha256`.
-
-## API
-
-- `GET /api/state` возвращает политику, сервисы, последний probe, статус выполнения и последние 200 строк лога.
-- `POST /api/probe` запускает новый probe и возвращает обновлённое состояние.
-
-## Важно
-
-Порт `9999` добавлен специально. Это не баг фреймворка и не случайность: сайт нарушает политику, которую сам же и показывает. Не разворачивайте этот билд в инфраструктуре, где действуют реальные egress-правила.
+Раньше здесь был мок egress-политики; для демо веб-аудита он заменён этим
+стендом.
