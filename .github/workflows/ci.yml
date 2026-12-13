@@ -11,6 +11,8 @@
 
 name: ci
 
+run-name: ci / ${{ inputs.target || 'push' }}
+
 on:
   push:
     branches: [main]
