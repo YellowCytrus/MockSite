@@ -73,14 +73,20 @@ jobs:
       - name: Run WebAudit
         env:
           WEBAUDIT_TOKEN: ${{ secrets.WEBAUDIT_TOKEN }}
-        run: ./scripts/audit.sh "${{ steps.target.outputs.url }}" artifacts
+        shell: bash
+        run: |
+          curl --fail-with-body -sS -X POST "$WEBAUDIT_API_URL/api/v1/audits/ci" \
+            -H "Authorization: Bearer $WEBAUDIT_TOKEN" \
+            -H 'Content-Type: application/json' \
+            -d "{\"url\":\"${{ steps.target.outputs.url }}\"}" \
+            -o audit-result.json
 
       - name: Upload audit artifact
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: audit-${{ inputs.target }}
-          path: artifacts/
+          path: audit-result.json
           if-no-files-found: warn
           retention-days: 7
 
@@ -88,10 +94,11 @@ jobs:
         if: always()
         shell: bash
         run: |
-          shopt -s nullglob
-          files=(artifacts/*.md)
-          if [ ${#files[@]} -eq 0 ]; then
-            echo "Отчёт не сформирован: аудит не дошёл до результата." >> "$GITHUB_STEP_SUMMARY"
-            exit 0
+          if [ ! -f audit-result.json ]; then
+            echo "Аудит не вернул результат." >> "$GITHUB_STEP_SUMMARY"
+          elif jq -e '.verdict' audit-result.json >/dev/null 2>&1; then
+            jq -r '"**Verdict:** \(.verdict.headline)\n\n**Findings:** \(.verdict.findings_total) (high \(.verdict.high), medium \(.verdict.medium), low \(.verdict.low))"' \
+              audit-result.json >> "$GITHUB_STEP_SUMMARY"
+          else
+            jq -r '"**Audit error:** \(.title // .code // "unknown")"' audit-result.json >> "$GITHUB_STEP_SUMMARY"
           fi
-          cat "${files[@]}" >> "$GITHUB_STEP_SUMMARY"
